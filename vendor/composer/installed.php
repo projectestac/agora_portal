@@ -448,15 +448,6 @@
             'aliases' => array(),
             'dev_requirement' => false,
         ),
-        'laravel/sanctum' => array(
-            'pretty_version' => 'v4.5.0',
-            'version' => '4.5.0.0',
-            'reference' => 'a8f7ef1bd5f8b78159effa1ffae851b0dc72cd8b',
-            'type' => 'library',
-            'install_path' => __DIR__ . '/../laravel/sanctum',
-            'aliases' => array(),
-            'dev_requirement' => false,
-        ),
         'laravel/serializable-closure' => array(
             'pretty_version' => 'v2.2.0',
             'version' => '2.2.0.0',
