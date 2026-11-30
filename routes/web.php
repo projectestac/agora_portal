@@ -44,8 +44,6 @@ Route::get('/', static function () {
     return view('home', compact('services', 'locations', 'clientTypes'));
 })->name('home');
 
-Route::resource('/queries', QueryController::class);
-
 // AJAX routes for datatables. Must be before the resource route.
 Route::get('/clients/list', [ClientController::class, 'getClients'])->name('clients.list');
 Route::get('/clients/active-list', [ClientController::class, 'getActiveClients'])->name('clients.active.list');
@@ -53,10 +51,15 @@ Route::post('/clients/switch', [ClientController::class, 'switch'])->name('clien
 
 Route::get('/instances/list', [InstanceController::class, 'getInstances'])->name('instances.list');
 Route::get('/users/list', [UserController::class, 'getUsers'])->name('users.list');
-Route::get('/managers/list', [ManagerController::class, 'getManagers'])->name('managers.list');
 
 // Routes for administrators only.
 Route::group(['middleware' => ['auth', 'permission:Administrate site']], static function () {
+    // AJAX routes for datatables. Must be before the resource route.
+    Route::get('/managers/list', [ManagerController::class, 'getManagers'])->name('managers.list');
+
+    Route::resource('/queries', QueryController::class);
+    Route::get('/search', [SelectorController::class, 'getClients'])->name('search');
+
     Route::get('/clients/import', [ClientController::class, 'import'])->name('clients.import');
     Route::get('/clients/search', [ClientController::class, 'search'])->name('clients.search');
 
@@ -124,18 +127,17 @@ Route::group(['middleware' => ['auth', 'permission:Administrate site']], static 
 Route::group(['middleware' => ['auth', 'permission:Administrate site|Manage own managers|Manage clients']], static function () {
     Route::resource('/managers', ManagerController::class);
     Route::resource('/requests', RequestController::class);
-    Route::resource('/instances', InstanceController::class);
+    Route::resource('/instances', InstanceController::class)->except(['show', 'destroy']);
     Route::get('/myagora', [MyAgoraController::class, 'myagora'])->name('myagora');
     Route::get('/myagora/instances', [MyAgoraController::class, 'instances'])->name('myagora.instances');
     Route::get('/myagora/requests', [MyAgoraController::class, 'requests'])->name('myagora.requests');
     Route::get('/myagora/managers', [MyAgoraController::class, 'managers'])->name('myagora.managers');
     Route::get('/myagora/logs', [MyAgoraController::class, 'logs'])->name('myagora.logs');
     Route::post('/myagora/changedns', [MyAgoraController::class, 'changeDNS'])->name('myagora.changedns');
-});
 
-// AJAX routes
-Route::get('/myagora/request/details', [MyAgoraController::class, 'getRequestDetails']);
-Route::get('/search', [SelectorController::class, 'getClients'])->name('search');
+    // AJAX routes
+    Route::get('/myagora/request/details', [MyAgoraController::class, 'getRequestDetails']);
+});
 
 // Files routes
 Route::group(['middleware' => ['auth', 'permission:Administrate site|Manage clients']], static function () {
