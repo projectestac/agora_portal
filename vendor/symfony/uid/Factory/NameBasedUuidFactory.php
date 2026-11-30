@@ -15,15 +15,15 @@ use Symfony\Component\Uid\Uuid;
 use Symfony\Component\Uid\UuidV3;
 use Symfony\Component\Uid\UuidV5;
 
+/**
+ * Creates name-based UUIDs, which are always the same for a given name and namespace.
+ */
 class NameBasedUuidFactory
 {
-    private string $class;
-    private Uuid $namespace;
-
-    public function __construct(string $class, Uuid $namespace)
-    {
-        $this->class = $class;
-        $this->namespace = $namespace;
+    public function __construct(
+        private string $class,
+        private Uuid $namespace,
+    ) {
     }
 
     public function create(string $name): UuidV5|UuidV3

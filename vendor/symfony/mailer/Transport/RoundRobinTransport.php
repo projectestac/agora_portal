@@ -11,10 +11,14 @@
 
 namespace Symfony\Component\Mailer\Transport;
 
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
+use Symfony\Component\Clock\Clock;
 use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mailer\Transport\Smtp\SmtpTransport;
 use Symfony\Component\Mime\RawMessage;
 
 /**
@@ -28,22 +32,21 @@ class RoundRobinTransport implements TransportInterface
      * @var \SplObjectStorage<TransportInterface, float>
      */
     private \SplObjectStorage $deadTransports;
-    private array $transports = [];
-    private int $retryPeriod;
     private int $cursor = -1;
 
     /**
      * @param TransportInterface[] $transports
      */
-    public function __construct(array $transports, int $retryPeriod = 60)
-    {
+    public function __construct(
+        private array $transports,
+        private int $retryPeriod = 60,
+        private LoggerInterface $logger = new NullLogger(),
+    ) {
         if (!$transports) {
             throw new TransportException(\sprintf('"%s" must have at least one transport configured.', static::class));
         }
 
-        $this->transports = $transports;
         $this->deadTransports = new \SplObjectStorage();
-        $this->retryPeriod = $retryPeriod;
     }
 
     public function send(RawMessage $message, ?Envelope $envelope = null): ?SentMessage
@@ -56,7 +59,8 @@ class RoundRobinTransport implements TransportInterface
             } catch (TransportExceptionInterface $e) {
                 $exception ??= new TransportException('All transports failed.');
                 $exception->appendDebug(\sprintf("Transport \"%s\": %s\n", $transport, $e->getDebug()));
-                $this->deadTransports[$transport] = microtime(true);
+                $this->logger->error(\sprintf('Transport "%s" failed.', $transport), ['exception' => $e]);
+                $this->deadTransports[$transport] = $this->now();
             }
         }
 
@@ -66,6 +70,15 @@ class RoundRobinTransport implements TransportInterface
     public function __toString(): string
     {
         return $this->getNameSymbol().'('.implode(' ', array_map('strval', $this->transports)).')';
+    }
+
+    public function stop(): void
+    {
+        foreach ($this->transports as $transport) {
+            if ($transport instanceof SmtpTransport || $transport instanceof SendmailTransport || $transport instanceof self) {
+                $transport->stop();
+            }
+        }
     }
 
     /**
@@ -85,7 +98,7 @@ class RoundRobinTransport implements TransportInterface
                 break;
             }
 
-            if ((microtime(true) - $this->deadTransports[$transport]) > $this->retryPeriod) {
+            if (($this->now() - $this->deadTransports[$transport]) > $this->retryPeriod) {
                 unset($this->deadTransports[$transport]);
 
                 break;
@@ -110,7 +123,7 @@ class RoundRobinTransport implements TransportInterface
     {
         // the cursor initial value is randomized so that
         // when are not in a daemon, we are still rotating the transports
-        return mt_rand(0, \count($this->transports) - 1);
+        return random_int(0, \count($this->transports) - 1);
     }
 
     protected function getNameSymbol(): string
@@ -121,5 +134,16 @@ class RoundRobinTransport implements TransportInterface
     private function moveCursor(int $cursor): int
     {
         return ++$cursor >= \count($this->transports) ? 0 : $cursor;
+    }
+
+    private function now(): float
+    {
+        if (!class_exists(Clock::class)) {
+            return microtime(true);
+        }
+
+        $now = Clock::get()->now();
+
+        return \PHP_INT_SIZE >= 8 ? $now->getTimestamp() + $now->getMicrosecond() / 1e6 : (float) $now->format('U.u');
     }
 }

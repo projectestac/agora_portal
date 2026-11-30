@@ -12,6 +12,7 @@
 namespace Symfony\Component\Console\Input;
 
 use Symfony\Component\Console\Exception\RuntimeException;
+use Symfony\Component\Console\Exception\UnexpectedArgumentException;
 
 /**
  * ArgvInput represents an input coming from the CLI arguments.
@@ -40,12 +41,20 @@ use Symfony\Component\Console\Exception\RuntimeException;
  */
 class ArgvInput extends Input
 {
+    /** @var list<string> */
     private array $tokens;
-    private array $parsed;
+    private array $parsed = [];
 
+    /** @param list<string>|null $argv */
     public function __construct(?array $argv = null, ?InputDefinition $definition = null)
     {
         $argv ??= $_SERVER['argv'] ?? [];
+
+        foreach ($argv as $arg) {
+            if (!\is_scalar($arg) && !$arg instanceof \Stringable) {
+                throw new RuntimeException(\sprintf('Argument values expected to be all scalars, got "%s".', get_debug_type($arg)));
+            }
+        }
 
         // strip the application name
         array_shift($argv);
@@ -55,23 +64,27 @@ class ArgvInput extends Input
         parent::__construct($definition);
     }
 
-    /**
-     * @return void
-     */
-    protected function setTokens(array $tokens)
+    /** @param list<string> $tokens */
+    protected function setTokens(array $tokens): void
     {
         $this->tokens = $tokens;
     }
 
-    /**
-     * @return void
-     */
-    protected function parse()
+    protected function parse(): void
     {
         $parseOptions = true;
         $this->parsed = $this->tokens;
         while (null !== $token = array_shift($this->parsed)) {
-            $parseOptions = $this->parseToken($token, $parseOptions);
+            try {
+                $parseOptions = $this->parseToken($token, $parseOptions);
+            } catch (UnexpectedArgumentException $e) {
+                if (!$this->definition->ignoresExtraArguments()) {
+                    throw $e;
+                }
+
+                array_unshift($this->parsed, $token);
+                break;
+            }
         }
     }
 
@@ -130,9 +143,9 @@ class ArgvInput extends Input
                 $this->addLongOption($option->getName(), $i === $len - 1 ? null : substr($name, $i + 1));
 
                 break;
-            } else {
-                $this->addLongOption($option->getName(), null);
             }
+
+            $this->addLongOption($option->getName(), null);
         }
     }
 
@@ -156,7 +169,7 @@ class ArgvInput extends Input
     /**
      * Parses an argument.
      *
-     * @throws RuntimeException When too many arguments are given
+     * @throws UnexpectedArgumentException When too many arguments are given
      */
     private function parseArgument(string $token): void
     {
@@ -181,7 +194,7 @@ class ArgvInput extends Input
                 unset($all[$key]);
             }
 
-            if (\count($all)) {
+            if ($all) {
                 if ($symfonyCommandName) {
                     $message = \sprintf('Too many arguments to "%s" command, expected arguments "%s".', $symfonyCommandName, implode('" "', array_keys($all)));
                 } else {
@@ -193,7 +206,7 @@ class ArgvInput extends Input
                 $message = \sprintf('No arguments expected, got "%s".', $token);
             }
 
-            throw new RuntimeException($message);
+            throw new UnexpectedArgumentException($message);
         }
     }
 
@@ -238,7 +251,7 @@ class ArgvInput extends Input
             throw new RuntimeException(\sprintf('The "--%s" option does not accept a value.', $name));
         }
 
-        if (\in_array($value, ['', null], true) && $option->acceptValue() && \count($this->parsed)) {
+        if (\in_array($value, ['', null], true) && $option->acceptValue() && $this->parsed) {
             // if option accepts an optional or mandatory argument
             // let's see if there is one provided
             $next = array_shift($this->parsed);
@@ -268,6 +281,13 @@ class ArgvInput extends Input
 
     public function getFirstArgument(): ?string
     {
+        $position = $this->getFirstArgumentPosition();
+
+        return null === $position ? null : $this->tokens[$position];
+    }
+
+    private function getFirstArgumentPosition(): ?int
+    {
         $isOption = false;
         foreach ($this->tokens as $i => $token) {
             if ($token && '-' === $token[0]) {
@@ -292,7 +312,7 @@ class ArgvInput extends Input
                 continue;
             }
 
-            return $token;
+            return $i;
         }
 
         return null;
@@ -325,7 +345,7 @@ class ArgvInput extends Input
         $values = (array) $values;
         $tokens = $this->tokens;
 
-        while (0 < \count($tokens)) {
+        while ($tokens) {
             $token = array_shift($tokens);
             if ($onlyParams && '--' === $token) {
                 return $default;
@@ -346,6 +366,36 @@ class ArgvInput extends Input
         }
 
         return $default;
+    }
+
+    /**
+     * Returns un-parsed and not validated tokens.
+     *
+     * @param bool $strip Whether to return the raw parameters (false) or the values after the command name (true)
+     *
+     * @return list<string>
+     */
+    public function getRawTokens(bool $strip = false): array
+    {
+        if (!$strip) {
+            return $this->tokens;
+        }
+
+        $position = $this->getFirstArgumentPosition();
+
+        return null === $position ? [] : \array_slice($this->tokens, $position + 1);
+    }
+
+    /**
+     * Returns the tokens left unparsed when the definition ignores extra arguments.
+     *
+     * @see InputDefinition::setIgnoreExtraArguments()
+     *
+     * @return list<string>
+     */
+    public function getUnparsedTokens(): array
+    {
+        return $this->parsed;
     }
 
     /**

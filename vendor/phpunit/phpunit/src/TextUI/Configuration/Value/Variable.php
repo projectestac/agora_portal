@@ -12,14 +12,17 @@ namespace PHPUnit\TextUI\Configuration;
 /**
  * @no-named-arguments Parameter names are not covered by the backward compatibility promise for PHPUnit
  *
- * @psalm-immutable
+ * @immutable
  */
-final class Variable
+final readonly class Variable
 {
-    private readonly string $name;
-    private readonly mixed $value;
-    private readonly bool $force;
+    private string $name;
+    private mixed $value;
+    private bool $force;
 
+    /**
+     * @internal This method is not covered by the backward compatibility promise for PHPUnit
+     */
     public function __construct(string $name, mixed $value, bool $force)
     {
         $this->name  = $name;

@@ -17,6 +17,8 @@ use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Log\DebugLoggerConfigurator;
 use Symfony\Component\HttpKernel\Log\DebugLoggerInterface;
+use Symfony\Component\VarDumper\Caster\Caster;
+use Symfony\Component\VarDumper\Caster\TraceStub;
 use Symfony\Component\VarDumper\Cloner\Data;
 
 /**
@@ -27,16 +29,15 @@ use Symfony\Component\VarDumper\Cloner\Data;
 class LoggerDataCollector extends DataCollector implements LateDataCollectorInterface
 {
     private ?DebugLoggerInterface $logger;
-    private ?string $containerPathPrefix;
     private ?Request $currentRequest = null;
-    private ?RequestStack $requestStack;
     private ?array $processedLogs = null;
 
-    public function __construct(?object $logger = null, ?string $containerPathPrefix = null, ?RequestStack $requestStack = null)
-    {
+    public function __construct(
+        ?object $logger = null,
+        private ?string $containerPathPrefix = null,
+        private ?RequestStack $requestStack = null,
+    ) {
         $this->logger = DebugLoggerConfigurator::getDebugLogger($logger);
-        $this->containerPathPrefix = $containerPathPrefix;
-        $this->requestStack = $requestStack;
     }
 
     public function collect(Request $request, Response $response, ?\Throwable $exception = null): void
@@ -172,6 +173,23 @@ class LoggerDataCollector extends DataCollector implements LateDataCollectorInte
         return 'logger';
     }
 
+    protected function getCasters(): array
+    {
+        // File and line are enough to locate a deprecation, source excerpts would be costly to extract and to store
+        $skipDeprecationSrc = static function (\ErrorException|SilencedErrorContext $e, array $a): array {
+            if (\in_array($e->getSeverity(), [\E_DEPRECATED, \E_USER_DEPRECATED], true) && ($a[Caster::PREFIX_VIRTUAL.'trace'] ?? null) instanceof TraceStub) {
+                $a[Caster::PREFIX_VIRTUAL.'trace']->srcContext = -1;
+            }
+
+            return $a;
+        };
+
+        return parent::getCasters() + [
+            \ErrorException::class => $skipDeprecationSrc,
+            SilencedErrorContext::class => $skipDeprecationSrc,
+        ];
+    }
+
     private function getContainerDeprecationLogs(): array
     {
         if (null === $this->containerPathPrefix || !is_file($file = $this->containerPathPrefix.'Deprecations.log')) {
@@ -184,15 +202,15 @@ class LoggerDataCollector extends DataCollector implements LateDataCollectorInte
 
         $bootTime = filemtime($file);
         $logs = [];
-        foreach (unserialize($logContent) as $log) {
+        foreach (unserialize($logContent, ['allowed_classes' => false]) as $log) {
             $log['context'] = ['exception' => new SilencedErrorContext($log['type'], $log['file'], $log['line'], $log['trace'], $log['count'])];
             $log['timestamp'] = $bootTime;
-            $log['timestamp_rfc3339'] = (new \DateTimeImmutable())->setTimestamp($bootTime)->format(\DateTimeInterface::RFC3339_EXTENDED);
+            $log['timestamp_rfc3339'] = \DateTimeImmutable::createFromTimestamp($bootTime)->format(\DateTimeInterface::RFC3339_EXTENDED);
             $log['priority'] = 100;
             $log['priorityName'] = 'DEBUG';
             $log['channel'] = null;
             $log['scream'] = false;
-            unset($log['type'], $log['file'], $log['line'], $log['trace'], $log['trace'], $log['count']);
+            unset($log['type'], $log['file'], $log['line'], $log['trace'], $log['count']);
             $logs[] = $log;
         }
 
@@ -234,10 +252,10 @@ class LoggerDataCollector extends DataCollector implements LateDataCollectorInte
             $exception = $log['context']['exception'];
 
             if ($exception instanceof SilencedErrorContext) {
-                if (isset($silencedLogs[$h = spl_object_hash($exception)])) {
+                if (isset($silencedLogs[$id = spl_object_id($exception)])) {
                     continue;
                 }
-                $silencedLogs[$h] = true;
+                $silencedLogs[$id] = true;
 
                 if (!isset($sanitizedLogs[$message])) {
                     $sanitizedLogs[$message] = $log + [
@@ -306,17 +324,17 @@ class LoggerDataCollector extends DataCollector implements LateDataCollectorInte
                     'name' => $log['priorityName'],
                 ];
             }
-            if ('WARNING' === $log['priorityName']) {
+            if ('WARNING' === $log['priorityName'] || 'warning' === $log['priorityName']) {
                 ++$count['warning_count'];
             }
 
             if ($this->isSilencedOrDeprecationErrorLog($log)) {
                 $exception = $log['context']['exception'];
                 if ($exception instanceof SilencedErrorContext) {
-                    if (isset($silencedLogs[$h = spl_object_hash($exception)])) {
+                    if (isset($silencedLogs[$id = spl_object_id($exception)])) {
                         continue;
                     }
-                    $silencedLogs[$h] = true;
+                    $silencedLogs[$id] = true;
                     $count['scream_count'] += $exception->count;
                 } else {
                     ++$count['deprecation_count'];

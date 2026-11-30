@@ -10,8 +10,12 @@
 namespace PHPUnit\Runner\Baseline;
 
 use const DIRECTORY_SEPARATOR;
+use function array_pop;
 use function assert;
+use function count;
 use function dirname;
+use function explode;
+use function implode;
 use function is_file;
 use function realpath;
 use function sprintf;
@@ -27,10 +31,10 @@ use PHPUnit\Util\Xml\XmlException;
  *
  * @internal This class is not covered by the backward compatibility promise for PHPUnit
  */
-final class Reader
+final readonly class Reader
 {
     /**
-     * @psalm-param non-empty-string $baselineFile
+     * @param non-empty-string $baselineFile
      *
      * @throws CannotLoadBaselineException
      */
@@ -50,7 +54,8 @@ final class Reader
         } catch (XmlException $e) {
             throw new CannotLoadBaselineException(
                 sprintf(
-                    'Cannot read baseline: %s',
+                    'Cannot read baseline %s: %s',
+                    $baselineFile,
                     trim($e->getMessage()),
                 ),
             );
@@ -75,7 +80,9 @@ final class Reader
         foreach ($xpath->query('file') as $fileElement) {
             assert($fileElement instanceof DOMElement);
 
-            $file = $baselineDirectory . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $fileElement->getAttribute('path'));
+            $file = $this->withoutParentDirectorySegments(
+                $baselineDirectory . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $fileElement->getAttribute('path')),
+            );
 
             foreach ($xpath->query('line', $fileElement) as $lineElement) {
                 assert($lineElement instanceof DOMElement);
@@ -89,8 +96,8 @@ final class Reader
                     $description = $issueElement->textContent;
 
                     assert($line > 0);
-                    assert(!empty($hash));
-                    assert(!empty($description));
+                    assert($hash !== '');
+                    assert($description !== '');
 
                     $baseline->add(Issue::from($file, $line, $hash, $description));
                 }
@@ -98,5 +105,40 @@ final class Reader
         }
 
         return $baseline;
+    }
+
+    /**
+     * The path of a file that is not in the directory of the baseline, or in
+     * a directory below it, starts with a segment for the parent directory
+     * for each directory that has to be left, for instance ../src/File.php.
+     * These segments are resolved so that the path is the one that is
+     * reported for an issue that is triggered in the file.
+     *
+     * @param non-empty-string $path
+     *
+     * @return non-empty-string
+     */
+    private function withoutParentDirectorySegments(string $path): string
+    {
+        $segments = [];
+
+        foreach (explode(DIRECTORY_SEPARATOR, $path) as $segment) {
+            if ($segment !== '..') {
+                $segments[] = $segment;
+
+                continue;
+            }
+
+            // the first segment is the root of the filesystem
+            if (count($segments) > 1) {
+                array_pop($segments);
+            }
+        }
+
+        $path = implode(DIRECTORY_SEPARATOR, $segments);
+
+        assert($path !== '');
+
+        return $path;
     }
 }
