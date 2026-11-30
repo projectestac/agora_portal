@@ -39,7 +39,7 @@ class CleanOldStatsExports extends Command
             if (str_starts_with($file->getFilename(), 'stats_')) {
                 $lastModified = Carbon::createFromTimestamp($file->getMTime());
 
-                if ($now->diffInDays($lastModified) > $this::EXPIRATION_DAYS) {
+                if ($lastModified->diffInDays($now) > $this::EXPIRATION_DAYS) {
                     File::delete($file->getPathname());
                     \Log::info("Esborrat: {$file->getFilename()}");
                     $deletedCount++;
