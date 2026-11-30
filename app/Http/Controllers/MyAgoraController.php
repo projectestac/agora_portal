@@ -29,6 +29,63 @@ class MyAgoraController extends Controller {
     // Must fit the value in the database.
     public const QUOTA_NAME = 'Ampliació de quota';
 
+    // Extensions of the files that can be uploaded to the Moodle repository.
+    public const REPOSITORY_EXTENSIONS = ['zip', 'mbz', 'xml'];
+
+    /**
+     * Check that a file name received in a request is a plain name, without any path component. Only files in the
+     * root of the repository directory are listed, so there is no need to accept anything else. Names starting with
+     * a dot are rejected too, which covers "." and ".." and avoids hidden files like .htaccess.
+     */
+    private static function isValidFileName(mixed $fileName): bool {
+        return is_string($fileName)
+            && $fileName !== ''
+            && !str_starts_with($fileName, '.')
+            && strpbrk($fileName, "/\\\0") === false
+            && basename($fileName) === $fileName;
+    }
+
+    /**
+     * Get the directory of the Moodle repository of the current client.
+     */
+    private function getRepositoryDir(Request $request): string {
+        $currentClient = Cache::getCurrentClient($request);
+        $currentInstance = Instance::where('client_id', $currentClient['id'] ?? null)
+            ->where('service_id', Service::select('id')->where('name', 'Moodle')->get()->toArray())
+            ->where('status', 'active')
+            ->first();
+
+        if (is_null($currentInstance)) {
+            abort(404);
+        }
+
+        return Util::getAgoraVar('moodledata') .
+            Config::get('app.agora.moodle2.userprefix') . $currentInstance->db_id .
+            Config::get('app.agora.moodle2.repository_files'); // /dades/data/moodledata/usu1/repository/files/
+    }
+
+    /**
+     * Get the full path of an existing file of the Moodle repository of the current client. Aborts if the name is not
+     * valid or if the file is not inside the repository directory.
+     */
+    private function getRepositoryFilePath(Request $request): string {
+        $fileName = $request->input('file');
+
+        if (!self::isValidFileName($fileName)) {
+            abort(404);
+        }
+
+        $dir = realpath($this->getRepositoryDir($request));
+        $path = realpath($dir . DIRECTORY_SEPARATOR . $fileName);
+
+        // Second line of defense: the resolved path (symlinks included) must be a file inside the directory.
+        if ($dir === false || $path === false || !is_file($path) || dirname($path) !== $dir) {
+            abort(404);
+        }
+
+        return $path;
+    }
+
     public function myagora(): RedirectResponse {
         return redirect()->route('myagora.instances');
     }
@@ -114,7 +171,7 @@ class MyAgoraController extends Controller {
 
         // Admin users have no limit on the file size.
         $maxFileSize = Access::isAdmin(Auth::user()) ? 0 : 800;
-        $extensions = 'zip,mbz,xml';
+        $extensions = implode(',', self::REPOSITORY_EXTENSIONS);
 
         // The quota information in the cache can be out of date. Using getQuota() it is ensured that is updated.
         $quota = Quota::getQuota($currentInstance['id']);
@@ -154,16 +211,19 @@ class MyAgoraController extends Controller {
 
             $targetDir = Util::getAgoraVar('portaldata') . 'tmp/uploads/';
 
-            $currentClient = Cache::getCurrentClient($request);
-            $currentInstance = Instance::where('client_id', $currentClient['id'])
-                ->where('service_id', Service::select('id')->where('name', 'Moodle')->get()->toArray())
-                ->where('status', 'active')
-                ->first()
-                ->toArray();
+            $moodleDataDir = $this->getRepositoryDir($request);
 
-            $moodleDataDir = Util::getAgoraVar('moodledata') .
-                Config::get('app.agora.moodle2.userprefix') . $currentInstance['db_id'] .
-                Config::get('app.agora.moodle2.repository_files'); // /dades/data/moodledata/usu1/repository/files/
+            // Get a file name. It is used to build paths, so it must be a plain name with an allowed extension.
+            $fileName = $request->input('name') ?? ($request->hasFile('file') ? $request->file('file')->getClientOriginalName() : '');
+            $extension = mb_strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+
+            if (!self::isValidFileName($fileName) || !in_array($extension, self::REPOSITORY_EXTENSIONS, true)) {
+                return response()->json([
+                    'jsonrpc' => '2.0',
+                    'error' => ['code' => 104, 'message' => __('file.invalid_file_extension')],
+                    'id' => 'id',
+                ], 400);
+            }
 
             $cleanupTargetDir = true; // Remove old files
             $maxFileAge = 24 * 3600; // Temp file age in seconds
@@ -173,9 +233,9 @@ class MyAgoraController extends Controller {
                 throw new \RuntimeException(sprintf('Directory "%s" was not created', $targetDir));
             }
 
-            // Get a file name.
-            $fileName = $request->input('name') ?? ($request->hasFile('file') ? $request->file('file')->getClientOriginalName() : uniqid('file_', true));
-            $filePath = $targetDir . DIRECTORY_SEPARATOR . $fileName;
+            // The temporary directory is shared by all the clients. The name of the repository directory is added to
+            // avoid collisions when two clients upload files with the same name at the same time.
+            $filePath = $targetDir . DIRECTORY_SEPARATOR . md5($moodleDataDir) . '_' . $fileName;
 
             // Chunking might be enabled. Chunk contains the number of part and chunks contains the total number of parts. They
             // must be integers to be able to strictly compare them.
@@ -257,27 +317,7 @@ class MyAgoraController extends Controller {
 
     public function downloadFile(Request $request): BinaryFileResponse {
 
-        $fileName = $request->input('file');
-
-        if (empty($fileName)) {
-            abort(404);
-        }
-
-        $currentClient = Cache::getCurrentClient($request);
-        $currentInstance = Instance::where('client_id', $currentClient['id'])
-            ->where('service_id', Service::select('id')->where('name', 'Moodle')->get()->toArray())
-            ->where('status', 'active')
-            ->first()
-            ->toArray();
-
-        $dir = Util::getAgoraVar('moodledata') .
-            Config::get('app.agora.moodle2.userprefix') . $currentInstance['db_id'] .
-            Config::get('app.agora.moodle2.repository_files');
-        $path = $dir . DIRECTORY_SEPARATOR . $fileName;
-
-        if (!file_exists($path)) {
-            abort(404);
-        }
+        $path = $this->getRepositoryFilePath($request);
 
         return response()->download($path);
 
@@ -285,28 +325,9 @@ class MyAgoraController extends Controller {
 
     public function deleteFile(Request $request): RedirectResponse {
 
-        $fileName = $request->input('file');
-
-        if (empty($fileName)) {
-            abort(404);
-        }
-
-        $currentClient = Cache::getCurrentClient($request);
-        $currentInstance = Instance::where('client_id', $currentClient['id'])
-            ->where('service_id', Service::select('id')->where('name', 'Moodle')->get()->toArray())
-            ->where('status', 'active')
-            ->first()
-            ->toArray();
-
-        $dir = Util::getAgoraVar('moodledata') .
-            Config::get('app.agora.moodle2.userprefix') . $currentInstance['db_id'] .
-            Config::get('app.agora.moodle2.repository_files');;
-        $path = $dir . DIRECTORY_SEPARATOR . $fileName;
+        $path = $this->getRepositoryFilePath($request);
+        $fileName = basename($path);
         $fileSize = filesize($path);
-
-        if (!file_exists($path)) {
-            abort(404);
-        }
 
         unlink($path);
 
