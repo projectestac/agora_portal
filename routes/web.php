@@ -143,7 +143,7 @@ Route::group(['middleware' => ['auth', 'permission:Administrate site|Manage own 
 Route::group(['middleware' => ['auth', 'permission:Administrate site|Manage clients']], static function () {
     Route::get('/myagora/files', [MyAgoraController::class, 'files'])->name('myagora.files');
     Route::get('/myagora/file/download', [MyAgoraController::class, 'downloadFile'])->name('myagora.file.download');
-    Route::get('/myagora/file/delete', [MyAgoraController::class, 'deleteFile'])->name('myagora.file.delete');
+    Route::delete('/myagora/file/delete', [MyAgoraController::class, 'deleteFile'])->name('myagora.file.delete');
     Route::get('/myagora/quota/recalc', [MyAgoraController::class, 'recalcQuota'])->name('myagora.quota.recalc');
     Route::post('/upload', [MyAgoraController::class, 'uploadFile'])->name('upload');
 });
