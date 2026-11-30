@@ -85,12 +85,15 @@ class DirectoryController extends Controller {
             if ($request->hasFile('file')) {
                 $file = $request->file('file');
 
-                // Check file's extension.
-                $extensions = str_replace(' ', '', $extensions);
-                $allowedExtensions = explode(',', $extensions);
-                $fileExtension = $file->getClientOriginalExtension();
+                // Check file's extension. The comparison is case-insensitive, so that "file.PDF" is accepted when
+                // "pdf" is in the list of allowed extensions.
+                $allowedExtensions = array_filter(array_map(
+                    static fn($extension) => mb_strtolower(trim($extension)),
+                    explode(',', $extensions)
+                ));
+                $fileExtension = mb_strtolower($file->getClientOriginalExtension());
 
-                if (!in_array($fileExtension, $allowedExtensions)) {
+                if ($fileExtension === '' || !in_array($fileExtension, $allowedExtensions, true)) {
                     return redirect()->back()->with('error', __('file.invalid_file_extension'));
                 }
 
