@@ -25,11 +25,10 @@ final class DelayedEnvelope extends Envelope
 {
     private bool $senderSet = false;
     private bool $recipientsSet = false;
-    private Message $message;
 
-    public function __construct(Message $message)
-    {
-        $this->message = $message;
+    public function __construct(
+        private Message $message,
+    ) {
     }
 
     public function setSender(Address $sender): void
@@ -89,8 +88,8 @@ final class DelayedEnvelope extends Envelope
         if ($return = $headers->get('Return-Path')) {
             return $return->getAddress();
         }
-        if ($from = $headers->get('From')) {
-            return $from->getAddresses()[0];
+        if (($from = $headers->get('From')) && $addresses = $from->getAddresses()) {
+            return $addresses[0];
         }
 
         throw new LogicException('Unable to determine the sender of the message.');

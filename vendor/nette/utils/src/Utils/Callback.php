@@ -1,16 +1,14 @@
-<?php
+<?php declare(strict_types=1);
 
 /**
  * This file is part of the Nette Framework (https://nette.org)
  * Copyright (c) 2004 David Grudl (https://davidgrudl.com)
  */
 
-declare(strict_types=1);
-
 namespace Nette\Utils;
 
 use Nette;
-use function explode, func_get_args, ini_get, is_array, is_callable, is_object, is_string, preg_replace, restore_error_handler, set_error_handler, sprintf, str_contains, str_ends_with;
+use function func_get_args, ini_get, is_array, is_object, is_string, sprintf;
 
 
 /**
@@ -22,24 +20,27 @@ final class Callback
 
 	/**
 	 * Invokes internal PHP function with own error handler.
+	 * @param  callable-string  $function
 	 * @param  list<mixed>  $args
-	 * @param  callable(string, int): ?bool  $onError
+	 * @param  callable(string, int): (bool|void|null)  $onError
 	 */
 	public static function invokeSafe(string $function, array $args, callable $onError): mixed
 	{
-		$prev = set_error_handler(function ($severity, $message, $file) use ($onError, &$prev, $function): ?bool {
-			if ($file === __FILE__) {
-				$msg = ini_get('html_errors')
-					? Html::htmlToText($message)
-					: $message;
-				$msg = preg_replace("#^$function\\(.*?\\): #", '', $msg);
-				if ($onError($msg, $severity) !== false) {
-					return null;
+		$prev = set_error_handler(
+			function (int $severity, string $message, string $file, int $line) use ($onError, &$prev, $function): bool {
+				if ($file === __FILE__) {
+					$msg = ini_get('html_errors')
+						? Html::htmlToText($message)
+						: $message;
+					$msg = (string) preg_replace("#^$function\\(.*?\\): #", '', $msg);
+					if ($onError($msg, $severity) !== false) {
+						return true;
+					}
 				}
-			}
 
-			return $prev ? $prev(...func_get_args()) : false;
-		});
+				return $prev ? $prev(...func_get_args()) !== false : false;
+			},
+		);
 
 		try {
 			return $function(...$args);
@@ -50,9 +51,9 @@ final class Callback
 
 
 	/**
-	 * Checks that $callable is valid PHP callback. Otherwise throws exception. If the $syntax is set to true, only verifies
-	 * that $callable has a valid structure to be used as a callback, but does not verify if the class or method actually exists.
-	 * @return callable(): mixed
+	 * Checks that $callable is a valid PHP callback and returns it. With $syntax set to true, only verifies
+	 * the structural validity without checking whether the class or method actually exists.
+	 * @return callable
 	 * @throws Nette\InvalidArgumentException
 	 */
 	public static function check(mixed $callable, bool $syntax = false): mixed
@@ -60,8 +61,8 @@ final class Callback
 		if (!is_callable($callable, $syntax)) {
 			throw new Nette\InvalidArgumentException(
 				$syntax
-				? 'Given value is not a callable type.'
-				: sprintf("Callback '%s' is not callable.", self::toString($callable)),
+					? 'Given value is not a callable type.'
+					: sprintf("Callback '%s' is not callable.", self::toString($callable)),
 			);
 		}
 
@@ -86,10 +87,10 @@ final class Callback
 
 	/**
 	 * Returns reflection for method or function used in PHP callback.
-	 * @param  callable(): mixed  $callable  type check is escalated to ReflectionException
+	 * @param  callable  $callable  type check is escalated to ReflectionException
 	 * @throws \ReflectionException  if callback is not valid
 	 */
-	public static function toReflection($callable): \ReflectionMethod|\ReflectionFunction
+	public static function toReflection(mixed $callable): \ReflectionMethod|\ReflectionFunction
 	{
 		if ($callable instanceof \Closure) {
 			$callable = self::unwrap($callable);
@@ -102,6 +103,7 @@ final class Callback
 		} elseif (is_object($callable) && !$callable instanceof \Closure) {
 			return new ReflectionMethod($callable, '__invoke');
 		} else {
+			assert($callable instanceof \Closure || is_string($callable));
 			return new \ReflectionFunction($callable);
 		}
 	}
@@ -109,7 +111,6 @@ final class Callback
 
 	/**
 	 * Checks whether PHP callback is function or static method.
-	 * @param  callable(): mixed  $callable
 	 */
 	public static function isStatic(callable $callable): bool
 	{
@@ -119,10 +120,9 @@ final class Callback
 
 	/**
 	 * Unwraps closure created by Closure::fromCallable().
-	 * @param  \Closure(): mixed  $closure
-	 * @return \Closure|array{object|class-string, string}|callable-string
+	 * @return callable|array{object|class-string, string}|string
 	 */
-	public static function unwrap(\Closure $closure): callable|array
+	public static function unwrap(\Closure $closure): callable|array|string
 	{
 		$r = new \ReflectionFunction($closure);
 		$class = $r->getClosureScopeClass()?->name;

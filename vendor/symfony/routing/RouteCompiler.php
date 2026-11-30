@@ -34,8 +34,10 @@ class RouteCompiler implements RouteCompilerInterface
      */
     public const VARIABLE_MAXIMUM_LENGTH = 32;
 
+    private const FIREWALL_ATTRIBUTES = ['_firewall', '_firewall_context'];
+
     /**
-     * @throws \InvalidArgumentException if a path variable is named _fragment
+     * @throws \InvalidArgumentException if a path variable is named _fragment, or if a host or path variable is named or mapped to _firewall or _firewall_context
      * @throws \LogicException           if a variable is referenced more than once
      * @throws \DomainException          if a variable name starts with a digit or if it is too long to be successfully used as
      *                                   a PCRE subpattern
@@ -52,6 +54,16 @@ class RouteCompiler implements RouteCompilerInterface
 
             $hostVariables = $result['variables'];
             $variables = $hostVariables;
+
+            foreach ($hostVariables as $hostParam) {
+                // "_firewall" and "_firewall_context" select the firewall handling the route; as host parameters they would let the Host header choose it
+                if (\in_array($hostParam, self::FIREWALL_ATTRIBUTES, true)) {
+                    throw new \InvalidArgumentException(\sprintf('Route host "%s" cannot contain "%s" as a host parameter.', $host, $hostParam));
+                }
+                if (null !== $attribute = self::getMappedFirewallAttribute($route, $hostParam)) {
+                    throw new \InvalidArgumentException(\sprintf('Route host "%s" cannot map the "%s" host parameter to "%s".', $host, $hostParam, $attribute));
+                }
+            }
 
             $hostTokens = $result['tokens'];
             $hostRegex = $result['regex'];
@@ -74,8 +86,12 @@ class RouteCompiler implements RouteCompilerInterface
         $pathVariables = $result['variables'];
 
         foreach ($pathVariables as $pathParam) {
-            if ('_fragment' === $pathParam) {
-                throw new \InvalidArgumentException(\sprintf('Route pattern "%s" cannot contain "_fragment" as a path parameter.', $route->getPath()));
+            // "_firewall" and "_firewall_context" select the firewall handling the route; as path parameters they would let the URL choose it
+            if ('_fragment' === $pathParam || \in_array($pathParam, self::FIREWALL_ATTRIBUTES, true)) {
+                throw new \InvalidArgumentException(\sprintf('Route pattern "%s" cannot contain "%s" as a path parameter.', $route->getPath(), $pathParam));
+            }
+            if (null !== $attribute = self::getMappedFirewallAttribute($route, $pathParam)) {
+                throw new \InvalidArgumentException(\sprintf('Route pattern "%s" cannot map the "%s" path parameter to "%s".', $route->getPath(), $pathParam, $attribute));
             }
         }
 
@@ -94,6 +110,20 @@ class RouteCompiler implements RouteCompilerInterface
             $hostVariables,
             array_unique($variables)
         );
+    }
+
+    private static function getMappedFirewallAttribute(Route $route, string $parameter): ?string
+    {
+        foreach ([$route->getDefault('_route_mapping'), $route->getOption('mapping')] as $mapping) {
+            $attribute = $mapping[$parameter] ?? null;
+            $attribute = \is_array($attribute) ? $attribute[0] ?? null : $attribute;
+
+            if (\in_array($attribute, self::FIREWALL_ATTRIBUTES, true)) {
+                return $attribute;
+            }
+        }
+
+        return null;
     }
 
     private static function compilePattern(Route $route, string $pattern, bool $isHost): array
@@ -154,7 +184,7 @@ class RouteCompiler implements RouteCompilerInterface
 
             $regexp = $route->getRequirement($varName);
             if (null === $regexp) {
-                $followingPattern = (string) substr($pattern, $pos);
+                $followingPattern = substr($pattern, $pos);
                 // Find the next static character after the variable that functions as a separator. By default, this separator and '/'
                 // are disallowed for the variable. This default requirement makes sure that optional variables can be matched at all
                 // and that the generating-matching-combination of URLs unambiguous, i.e. the params used for generating the URL are
@@ -252,7 +282,7 @@ class RouteCompiler implements RouteCompilerInterface
 
         $prefix = $tokens[0][1];
 
-        if (isset($tokens[1][1]) && '/' !== $tokens[1][1] && false === $route->hasDefault($tokens[1][3])) {
+        if (isset($tokens[1][1]) && '/' !== $tokens[1][1] && !$route->hasDefault($tokens[1][3])) {
             $prefix .= $tokens[1][1];
         }
 
@@ -292,28 +322,28 @@ class RouteCompiler implements RouteCompilerInterface
         if ('text' === $token[0]) {
             // Text tokens
             return preg_quote($token[1]);
-        } else {
-            // Variable tokens
-            if (0 === $index && 0 === $firstOptional) {
-                // When the only token is an optional variable token, the separator is required
-                return \sprintf('%s(?P<%s>%s)?', preg_quote($token[1]), $token[3], $token[2]);
-            } else {
-                $regexp = \sprintf('%s(?P<%s>%s)', preg_quote($token[1]), $token[3], $token[2]);
-                if ($index >= $firstOptional) {
-                    // Enclose each optional token in a subpattern to make it optional.
-                    // "?:" means it is non-capturing, i.e. the portion of the subject string that
-                    // matched the optional subpattern is not passed back.
-                    $regexp = "(?:$regexp";
-                    $nbTokens = \count($tokens);
-                    if ($nbTokens - 1 == $index) {
-                        // Close the optional subpatterns
-                        $regexp .= str_repeat(')?', $nbTokens - $firstOptional - (0 === $firstOptional ? 1 : 0));
-                    }
-                }
+        }
 
-                return $regexp;
+        // Variable tokens
+        if (0 === $index && 0 === $firstOptional) {
+            // When the only token is an optional variable token, the separator is required
+            return \sprintf('%s(?P<%s>%s)?', preg_quote($token[1]), $token[3], $token[2]);
+        }
+
+        $regexp = \sprintf('%s(?P<%s>%s)', preg_quote($token[1]), $token[3], $token[2]);
+        if ($index >= $firstOptional) {
+            // Enclose each optional token in a subpattern to make it optional.
+            // "?:" means it is non-capturing, i.e. the portion of the subject string that
+            // matched the optional subpattern is not passed back.
+            $regexp = "(?:$regexp";
+            $nbTokens = \count($tokens);
+            if ($nbTokens - 1 == $index) {
+                // Close the optional subpatterns
+                $regexp .= str_repeat(')?', $nbTokens - $firstOptional - (0 === $firstOptional ? 1 : 0));
             }
         }
+
+        return $regexp;
     }
 
     private static function transformCapturingGroupsToNonCapturings(string $regexp): string
@@ -327,6 +357,9 @@ class RouteCompiler implements RouteCompilerInterface
                 continue;
             }
             if ('*' === $regexp[++$i] || '?' === $regexp[$i]) {
+                if (preg_match('/\G\?(?:P?<(?![=!])[^>]++>|\'[^\']++\')/', $regexp, $m, 0, $i)) {
+                    $regexp = substr_replace($regexp, '?:', $i, \strlen($m[0]));
+                }
                 ++$i;
                 continue;
             }

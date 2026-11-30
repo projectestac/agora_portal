@@ -11,18 +11,16 @@
 
 namespace Symfony\Component\Uid;
 
+use Symfony\Component\Uid\Exception\InvalidArgumentException;
+
 /**
  * A v6 UUID is lexicographically sortable and contains a 60-bit timestamp and 62 extra unique bits.
  *
- * Unlike UUIDv1, this implementation of UUIDv6 doesn't leak the MAC address of the host.
- *
  * @author Nicolas Grekas <p@tchwork.com>
  */
-class UuidV6 extends Uuid implements TimeBasedUidInterface
+class UuidV6 extends Uuid implements TimeOrderedUidInterface
 {
     protected const TYPE = 6;
-
-    private static string $node;
 
     public function __construct(?string $uuid = null)
     {
@@ -43,24 +41,55 @@ class UuidV6 extends Uuid implements TimeBasedUidInterface
         return substr($this->uid, 24);
     }
 
+    public function toV7(): UuidV7
+    {
+        $uuid = $this->uid;
+        $time = BinaryUtil::hexToNumericString('0'.substr($uuid, 0, 8).substr($uuid, 9, 4).substr($uuid, 15, 3));
+        if ('-' === $time[0]) {
+            throw new InvalidArgumentException('Cannot convert UUID to v7: its timestamp is before the Unix epoch.');
+        }
+
+        $ms = \strlen($time) > 4 ? substr($time, 0, -4) : '0';
+        $time = dechex(10000 * hexdec(substr($uuid, 20, 3)) + substr($time, -4));
+
+        if (\strlen($time) > 6) {
+            $uuid[29] = dechex(hexdec($uuid[29]) ^ hexdec($time[0]));
+            $time = substr($time, 1);
+        }
+
+        return new UuidV7(substr_replace(\sprintf(
+            '%012s-7%s-%s%s-%s%06s',
+            \PHP_INT_SIZE >= 8 ? dechex($ms) : bin2hex(BinaryUtil::fromBase($ms, BinaryUtil::BASE10)),
+            substr($uuid, -6, 3),
+            $uuid[19],
+            substr($uuid, -3),
+            substr($uuid, -12, 6),
+            $time
+        ), '-', 8, 0));
+    }
+
+    /**
+     * Returns the lowest and highest UUIDs sharing the timestamp, for range comparisons.
+     *
+     * Every UUIDv6 created for the given clock tick of 100 nanoseconds sorts between the two bounds:
+     *
+     *     [$min, $max] = UuidV6::createBoundaries($time);
+     *     // WHERE uuid BETWEEN :min AND :max
+     *
+     * @return array{static, static}
+     */
+    public static function createBoundaries(?\DateTimeInterface $time = null): array
+    {
+        $time = BinaryUtil::dateTimeToHex($time ?? \DateTimeImmutable::createFromTimestamp(microtime(true)));
+        $time = substr($time, 1, 8).'-'.substr($time, 9, 4).'-6'.substr($time, 13, 3);
+
+        return [static::fromString($time.'-8000-000000000000'), static::fromString($time.'-bfff-ffffffffffff')];
+    }
+
     public static function generate(?\DateTimeInterface $time = null, ?Uuid $node = null): string
     {
         $uuidV1 = UuidV1::generate($time, $node);
-        $uuid = substr($uuidV1, 15, 3).substr($uuidV1, 9, 4).$uuidV1[0].'-'.substr($uuidV1, 1, 4).'-6'.substr($uuidV1, 5, 3).substr($uuidV1, 18, 6);
 
-        if ($node) {
-            return $uuid.substr($uuidV1, 24);
-        }
-
-        // uuid_create() returns a stable "node" that can leak the MAC of the host, but
-        // UUIDv6 prefers a truly random number here, let's XOR both to preserve the entropy
-
-        if (!isset(self::$node)) {
-            $seed = [random_int(0, 0xFFFFFF), random_int(0, 0xFFFFFF)];
-            $node = unpack('N2', hex2bin('00'.substr($uuidV1, 24, 6)).hex2bin('00'.substr($uuidV1, 30)));
-            self::$node = \sprintf('%06x%06x', ($seed[0] ^ $node[1]) | 0x010000, $seed[1] ^ $node[2]);
-        }
-
-        return $uuid.self::$node;
+        return substr($uuidV1, 15, 3).substr($uuidV1, 9, 4).$uuidV1[0].'-'.substr($uuidV1, 1, 4).'-6'.substr($uuidV1, 5, 3).substr($uuidV1, 18);
     }
 }

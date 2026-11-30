@@ -11,14 +11,15 @@
 
 namespace Symfony\Component\Routing;
 
+/**
+ * Gives access to the request context used to generate and match URLs.
+ */
 interface RequestContextAwareInterface
 {
     /**
      * Sets the request context.
-     *
-     * @return void
      */
-    public function setContext(RequestContext $context);
+    public function setContext(RequestContext $context): void;
 
     /**
      * Gets the request context.

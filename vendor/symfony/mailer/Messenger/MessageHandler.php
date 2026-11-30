@@ -13,21 +13,27 @@ namespace Symfony\Component\Mailer\Messenger;
 
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\TransportInterface;
+use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
+use Symfony\Component\RateLimiter\Exception\RateLimitExceededException;
 
 /**
  * @author Fabien Potencier <fabien@symfony.com>
  */
 class MessageHandler
 {
-    private TransportInterface $transport;
-
-    public function __construct(TransportInterface $transport)
-    {
-        $this->transport = $transport;
+    public function __construct(
+        private TransportInterface $transport,
+    ) {
     }
 
     public function __invoke(SendEmailMessage $message): ?SentMessage
     {
-        return $this->transport->send($message->getMessage(), $message->getEnvelope());
+        try {
+            return $this->transport->send($message->getMessage(), $message->getEnvelope());
+        } catch (RateLimitExceededException $e) {
+            $retryDelay = max(0, ($e->getRetryAfter()->getTimestamp() - time()) * 1000);
+
+            throw new RecoverableMessageHandlingException('Rate limit for mailer transport exceeded.', 0, $e, $retryDelay);
+        }
     }
 }

@@ -11,6 +11,7 @@
 
 namespace Symfony\Component\Mime\Crypto;
 
+use Symfony\Component\Clock\Clock;
 use Symfony\Component\Mime\Exception\InvalidArgumentException;
 use Symfony\Component\Mime\Exception\RuntimeException;
 use Symfony\Component\Mime\Header\UnstructuredHeader;
@@ -31,23 +32,23 @@ final class DkimSigner
     public const ALGO_ED25519 = 'ed25519-sha256'; // RFC 8463
 
     private \OpenSSLAsymmetricKey $key;
-    private string $domainName;
-    private string $selector;
-    private array $defaultOptions;
 
     /**
      * @param string $pk         The private key as a string or the path to the file containing the private key, should be prefixed with file:// (in PEM format)
      * @param string $passphrase A passphrase of the private key (if any)
      */
-    public function __construct(string $pk, string $domainName, string $selector, array $defaultOptions = [], string $passphrase = '')
-    {
+    public function __construct(
+        string $pk,
+        private string $domainName,
+        private string $selector,
+        private array $defaultOptions = [],
+        string $passphrase = '',
+    ) {
         if (!\extension_loaded('openssl')) {
             throw new \LogicException('PHP extension "openssl" is required to use DKIM.');
         }
         $this->key = openssl_pkey_get_private($pk, $passphrase) ?: throw new InvalidArgumentException('Unable to load DKIM private key: '.openssl_error_string());
-        $this->domainName = $domainName;
-        $this->selector = $selector;
-        $this->defaultOptions = $defaultOptions + [
+        $this->defaultOptions += [
             'algorithm' => self::ALGO_SHA256,
             'signature_expiration_delay' => 0,
             'body_max_length' => \PHP_INT_MAX,
@@ -97,7 +98,7 @@ final class DkimSigner
             'h' => implode(': ', $signedHeaderNames),
             'i' => '@'.$this->domainName,
             's' => $this->selector,
-            't' => time(),
+            't' => class_exists(Clock::class) ? Clock::get()->now()->getTimestamp() : time(),
             'c' => $options['header_canon'].'/'.$options['body_canon'],
         ];
 
