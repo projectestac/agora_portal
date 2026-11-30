@@ -147,9 +147,13 @@
                                     <td>
                                         <a href="{{ route('myagora.file.download') }}?file={{ urlencode($file['name']) }}" title="{{ __('file.download') }}">
                                             <span class="btn btn-info glyphicon glyphicon-download" aria-hidden="true"></span></a>
-                                        <a href="{{ route('myagora.file.delete') }}?file={{ urlencode($file['name']) }}" title="{{ __('common.delete') }}"
-                                           onclick="return confirm('{{ __('file.confirm_deletion', ['filename' => $file['name']]) }}');">
-                                            <span class="btn btn-danger glyphicon glyphicon-trash" aria-hidden="true"></span></a>
+                                        <form action="{{ route('myagora.file.delete') }}" method="POST" style="display: inline"
+                                              onsubmit="return confirm({{ \Illuminate\Support\Js::from(__('file.confirm_deletion', ['filename' => $file['name']])) }});">
+                                            @csrf
+                                            @method('DELETE')
+                                            <input type="hidden" name="file" value="{{ $file['name'] }}">
+                                            <button type="submit" class="btn btn-danger glyphicon glyphicon-trash" title="{{ __('common.delete') }}"></button>
+                                        </form>
                                     </td>
                                 </tr>
                             @endforeach
