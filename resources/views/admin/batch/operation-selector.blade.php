@@ -49,7 +49,7 @@
 
     function updateAction(action, serviceId) {
         $.ajax({
-            url: '{{ route('batch.operation', '%%ID%%') }}'.replace('%%ID%%', action),
+            url: '{{ route('batch.operation', '__ID__') }}'.replace('__ID__', encodeURIComponent(action)),
             method: 'GET',
             data: {
                 serviceId: serviceId

@@ -187,7 +187,7 @@
             // Generate and show the modal to edit a query.
             function editQuery(id) {
                 $.ajax({
-                    url: '{{ route('queries.edit', '%%ID%%') }}'.replace('%%ID%%', id),
+                    url: '{{ route('queries.edit', '__ID__') }}'.replace('__ID__', encodeURIComponent(id)),
                     method: 'GET',
                     data: {},
                     success: function (response) {
@@ -205,7 +205,7 @@
                 let answer = confirm('{{ __('batch.query_removal_confirm') }}');
                 if (answer === true) {
                     $.ajax({
-                        url: '{{ route('queries.destroy', '%%ID%%') }}'.replace('%%ID%%', id),
+                        url: '{{ route('queries.destroy', '__ID__') }}'.replace('__ID__', encodeURIComponent(id)),
                         method: 'DELETE',
                         headers: {
                             'X-CSRF-TOKEN': $('input[name="_token"]').attr('value')
