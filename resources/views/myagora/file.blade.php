@@ -108,7 +108,7 @@
                                     if (files.length > 0) {
                                         document.getElementById('upload-status').innerHTML = '<div class="alert alert-success">{{ __('file.upload_completed') }}</div>';
                                         plupload.each(files, function (file) {
-                                            let loc = '{{ route('myagora.files') }}' + '?file=' + file.name;
+                                            let loc = '{{ route('myagora.files') }}' + '?file=' + encodeURIComponent(file.name);
                                             location.assign(loc);
                                         });
                                     } else {
