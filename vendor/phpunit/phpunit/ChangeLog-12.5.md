@@ -2,6 +2,32 @@
 
 All notable changes of the PHPUnit 12.5 release series are documented in this file using the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## [12.5.48] - 2026-12-08
+
+### Changed
+
+* [#7213](https://github.com/sebastianbergmann/phpunit/pull/7213): A PHPUnit notice is now emitted when `expectNotToPerformAssertions()` is called in a test that is already expected not to perform assertions, for instance because it has the `#[DoesNotPerformAssertions]` attribute or because `expectNotToPerformAssertions()` was already called
+
+### Fixed
+
+* [#7220](https://github.com/sebastianbergmann/phpunit/pull/7220): The test runner crashes (`An error occurred inside PHPUnit.`) when the TestDox HTML report (`--testdox-html`) is generated for a test method whose prettified name is numeric, for instance `test404()`
+
+## [12.5.47] - 2026-12-04
+
+### Fixed
+
+* The test runner crashes (`An error occurred inside PHPUnit.`) when the socket that is configured as the target of `--log-junit`, `--log-teamcity`, `--testdox-html`, or `--testdox-text` (or of their counterparts in the XML configuration file) cannot be opened: a test runner warning is now triggered and the logfile is not written
+* A deprecation that is suppressed using the `@` operator is reported, and can make the test runner exit with a shell exit code that indicates failure, when it is triggered before the tests are run, for instance when a test file is loaded or by a data provider
+* When `--all` is used and a default test suite is configured using the `defaultTestSuite` attribute in the XML configuration file, the bootstrap scripts that are configured for the other test suites are not loaded although the tests of these test suites are run
+* The schema for the XML configuration file (`phpunit.xsd`) states `0` as the default value of the `defaultTimeLimit` attribute although the default value is `1`
+
+## [12.5.46] - 2026-12-04
+
+### Fixed
+
+* `assertFinite()` does not tell PHPStan that the value is a finite `float` or an `int`, so the type of the value is not narrowed when test code is analysed with PHPStan (this requires PHPStan 2.3.6 or newer)
+* The process that runs a PHPT test with an `--ENV--` section is started with an environment that is built from `$_SERVER` instead of the environment of the test runner's process: environment variables that were set using `putenv()`, for instance those configured using `<env>` in the XML configuration file, are missing, and elements of `$_SERVER` that are not environment variables, for instance those configured using `<server>` in the XML configuration file, are exported as environment variables
+
 ## [12.5.45] - 2026-11-19
 
 ### Fixed
@@ -417,6 +443,9 @@ All notable changes of the PHPUnit 12.5 release series are documented in this fi
 * [#6380](https://github.com/sebastianbergmann/phpunit/pull/6380): Allow `Throwable` in `expectExceptionObject()`
 * A PHPUnit notice is now emitted for test methods that create a mock object but do not configure an expectation for it
 
+[12.5.48]: https://github.com/sebastianbergmann/phpunit/compare/12.5.47...12.5.48
+[12.5.47]: https://github.com/sebastianbergmann/phpunit/compare/12.5.46...12.5.47
+[12.5.46]: https://github.com/sebastianbergmann/phpunit/compare/12.5.45...12.5.46
 [12.5.45]: https://github.com/sebastianbergmann/phpunit/compare/12.5.44...12.5.45
 [12.5.44]: https://github.com/sebastianbergmann/phpunit/compare/12.5.43...12.5.44
 [12.5.43]: https://github.com/sebastianbergmann/phpunit/compare/12.5.42...12.5.43
