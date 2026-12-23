@@ -2,6 +2,20 @@
 
 /*
 |--------------------------------------------------------------------------
+| Load Àgora global configuration
+|--------------------------------------------------------------------------
+|
+| Defines the global $agora array. It must be loaded here and not only in
+| config/app.php, because that file is not executed when the configuration
+| is cached (php artisan config:cache).
+|
+*/
+
+global $agora;
+include_once dirname(__DIR__, 2) . '/config/env-config.php';
+
+/*
+|--------------------------------------------------------------------------
 | Create The Application
 |--------------------------------------------------------------------------
 |
