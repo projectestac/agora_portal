@@ -53,22 +53,22 @@ class ModelTypeSeeder extends Seeder
                 'service_id' => 5,
                 'short_code' => 'cfa',
                 'description' => 'Maqueta adults',
-                'url' => 'http://pwc-int.educacio.intranet/agora/mastercfa/',
-                'db' => 'usu8',
+                'url' => 'https://nodes-pre.educaciodigital.cat/mastercfa/',
+                'db' => 'usu14',
             ],
             [
                 'service_id' => 5,
                 'short_code' => 'eoi',
                 'description' => 'Maqueta EOI',
-                'url' => 'http://pwc-int.educacio.intranet/agora/mastereoi/',
-                'db' => 'usu9',
+                'url' => 'https://eoi-pre.educaciodigital.cat/mastereoi/',
+                'db' => 'usu15',
             ],
             [
                 'service_id' => 5,
                 'short_code' => 'zer',
                 'description' => 'Maqueta ZER',
-                'url' => 'http://pwc-int.educacio.intranet/agora/masterzer/',
-                'db' => 'usu10',
+                'url' => 'https://nodes-pre.educaciodigital.cat/masterzer/',
+                'db' => 'usu16',
             ],
             [
                 'service_id' => 5,
@@ -90,6 +90,13 @@ class ModelTypeSeeder extends Seeder
                 'description' => 'Maqueta Projectes',
                 'url' => 'https://projectes-pre.educaciodigital.cat/masterpro/',
                 'db' => 'usu19',
+            ],
+            [
+                'service_id' => 5,
+                'short_code' => 'form',
+                'description' => 'Maqueta Formació',
+                'url' => 'https://nodes-pre.educaciodigital.cat/masterform/',
+                'db' => 'usu21',
             ],
         ];
 

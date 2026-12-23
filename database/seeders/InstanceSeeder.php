@@ -106,6 +106,13 @@ class InstanceSeeder extends Seeder
                 'model_type_id' => 11,
                 'contact_name' => 'Manager 9',
             ],
+            [
+                'client_id' => 10,
+                'service_id' => 5,
+                'db_id' => 10,
+                'model_type_id' => 12,
+                'contact_name' => 'Manager 10',
+            ],
         ];
 
         foreach ($client_services as $client_service) {

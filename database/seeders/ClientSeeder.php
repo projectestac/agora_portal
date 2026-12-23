@@ -82,7 +82,7 @@ class ClientSeeder extends Seeder
                 'name' => 'Client 10',
                 'dns' => 'centre-10',
                 'old_dns' => 'usu10',
-                'type_id' => 1,
+                'type_id' => 13,
             ],
         ];
 
